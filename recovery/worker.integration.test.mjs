@@ -19,7 +19,7 @@ import {writeRecoveryRestoreEvidence} from './restore-evidence.mjs';
 
 // Exercise the actual journal/worker wiring, using only disposable files,
 // loopback APIs and a synthetic decoder. No production media or API contacts.
-async function fixture({terminalHeader=false,mode='repair',largeSource=false,sourceBytesOverride=null,productionLayout=false}={}){
+async function fixture({terminalHeader=false,mode='repair',largeSource=false,sourceBytesOverride=null,productionLayout=false,tdarrApiKey=''}={}){
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'recovery-worker-')),reviewData=root+'/data',data=productionLayout?path.join(reviewData,'recovery'):reviewData,media=root+'/media/movies',relative='Fixture/new.mkv',source=media+'/'+relative,file='/media/movies/'+relative;
  for(const dir of [data,reviewData,path.dirname(source),root+'/review',root+'/quarantine',root+'/reports/fixture',root+'/decoder'])await fs.mkdir(dir,{recursive:true});
  const sourceBytes=sourceBytesOverride??(largeSource?Buffer.alloc(5*1024*1024,7):(terminalHeader?'\x1b[0m':'')+'DISPOSABLE SOURCE BYTES');await fs.writeFile(source,sourceBytes);
@@ -44,6 +44,7 @@ async function fixture({terminalHeader=false,mode='repair',largeSource=false,sou
  const requests=[];let forbidden=false,allowRepair=false,releaseBlocked=false,beforeHold=null,ignoreHold=false;const commands=new Map();
  const server=http.createServer(async(req,res)=>{try{
   let raw='';for await(const b of req)raw+=b;const parsed=raw?JSON.parse(raw):undefined,body=req.url.startsWith('/api/v2/')?parsed?.data:parsed;requests.push({method:req.method,url:req.url,body});res.setHeader('content-type','application/json');
+  if(req.url.startsWith('/api/v2/')&&(req.headers['x-api-key']??'')!==tdarrApiKey){res.writeHead(401).end();return}
   const reply=v=>res.end(JSON.stringify(v));
   if(req.method==='GET'&&req.url==='/api/v3/movie')return reply([movie]);
   if(req.method==='GET'&&req.url==='/api/v3/movie/1')return reply(movie);
@@ -67,7 +68,7 @@ async function fixture({terminalHeader=false,mode='repair',largeSource=false,sou
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;cfg.radarrUrl=base;cfg.tdarrUrl=base;cfg.radarrApiKey='fixture-only';
  async function write(){db.prepare('UPDATE filejsondb SET json_data=?').run(JSON.stringify(row));await fs.writeFile(data+'/config.json',JSON.stringify(cfg));await fs.writeFile(data+'/state.json',JSON.stringify(state));}
  async function setLibrary(value){cfg.libraryId=value;row.DB=value;job.DB=value;db.prepare('UPDATE filejsondb SET json_data=?').run(JSON.stringify(row));db.prepare('UPDATE jobsjsondb SET json_data=?').run(JSON.stringify(job));await fs.writeFile(data+'/config.json',JSON.stringify(cfg));}
- async function run(){return new Promise((resolve,reject)=>{const child=spawn(process.execPath,['--require',preload,new URL('./worker.mjs',import.meta.url).pathname,'--once'],{env:{...process.env,DATA_ROOT:data,REVIEW_DATA_ROOT:reviewData,RECOVERY_MODE:mode},stdio:['ignore','pipe','pipe']});let output='';const timer=setTimeout(()=>child.kill('SIGKILL'),20000);child.stdout.on('data',b=>output+=b);child.stderr.on('data',b=>output+=b);child.on('error',reject);child.on('close',(code,signal)=>{clearTimeout(timer);if(code!==0||signal)return reject(Error('Worker fixture failed: '+output));resolve(output)});});}
+ async function run(){return new Promise((resolve,reject)=>{const child=spawn(process.execPath,['--require',preload,new URL('./worker.mjs',import.meta.url).pathname,'--once'],{env:{...process.env,DATA_ROOT:data,REVIEW_DATA_ROOT:reviewData,RECOVERY_MODE:mode,TDARR_URL:cfg.tdarrUrl,TDARR_API_KEY:tdarrApiKey},stdio:['ignore','pipe','pipe']});let output='';const timer=setTimeout(()=>child.kill('SIGKILL'),20000);child.stdout.on('data',b=>output+=b);child.stderr.on('data',b=>output+=b);child.on('error',reject);child.on('close',(code,signal)=>{clearTimeout(timer);if(code!==0||signal)return reject(Error('Worker fixture failed: '+output));resolve(output)});});}
  // Long-running worker as in the container: no --once, stopped only by a signal.
  function daemon(){const child=spawn(process.execPath,['--require',preload,new URL('./worker.mjs',import.meta.url).pathname],{env:{...process.env,DATA_ROOT:data,RECOVERY_MODE:mode},stdio:['ignore','pipe','pipe']});let output='';const timer=setTimeout(()=>child.kill('SIGKILL'),20000);child.stdout.on('data',b=>output+=b);child.stderr.on('data',b=>output+=b);const closed=new Promise((resolve,reject)=>{child.on('error',reject);child.on('close',(code,signal)=>{clearTimeout(timer);resolve({code,signal,output})});});return {child,closed};}
  async function result(){assert.equal((await fs.stat(root+'/media/.tdarr-recovery-status.json')).mode&0o777,0o644);assert.equal((await fs.stat(data+'/state.json')).mode&0o777,0o600);return {state:JSON.parse(await fs.readFile(data+'/state.json')),public:JSON.parse(await fs.readFile(root+'/media/.tdarr-recovery-status.json'))};}
@@ -197,8 +198,8 @@ test('unrecognized old reports are reconsidered once, without reopening manual c
  }
 });
 
-test('actual worker confirms a bad replacement during cooldown, holds it and never downloads or repeats its decode',{skip:process.platform!=='linux'},async()=>{
- const f=await fixture();try{
+for(const tdarrApiKey of ['', 'tapi_synthetic_recovery_key'])test(`actual worker ${tdarrApiKey?'with a Tdarr key':'without a Tdarr key'} holds a verified bad replacement once during cooldown`,{skip:process.platform!=='linux'},async()=>{
+ const f=await fixture({tdarrApiKey});try{
   const parent=structuredClone(f.parent);await f.write();await f.run();let result=await f.result(),c=result.state.cases[f.id];
   assert.equal(result.state.lastError,null);assert.equal(c.status,'deferred_cooldown');assert.equal(c.evidence.checks.length,2);assert.equal(c.evidence.sourceFP,f.sourceFP);assert.equal(f.row.TranscodeDecisionMaker,'Hold');assert.equal(f.row.holdUntil,DEFERRED_HOLD_UNTIL);
   assert.deepEqual(result.state.cases[f.parent.id],parent);assert.equal(await fs.readFile(f.data+'/decode-calls','utf8'),'1\n1\n');assert.equal(f.requests.filter(r=>r.url==='/api/v2/bulk-update-files').length,1);

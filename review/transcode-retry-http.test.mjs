@@ -30,8 +30,8 @@ test('HTTP retry of a failed transcode: an unreadable report is diagnosed as suc
 
 // The retry through the real server with a loopback fake Tdarr that records its writes (#232).
 const REPORT='ffmpeg: Permission denied\n';
-async function retryFixture(t){
- const f=await reviewFixture({beforeStart:async({data,media,root,dbpath})=>{
+async function retryFixture(t,tdarrApiKey=''){
+ const f=await reviewFixture({tdarrApiKey,beforeStart:async({data,media,root,dbpath})=>{
   const library=path.join(media,'Film','new.mkv');await fs.mkdir(path.dirname(library),{recursive:true});await fs.writeFile(library,'IMPORTED REPLACEMENT');
   await fs.mkdir(path.join(data,'recovery'),{recursive:true});
   await fs.writeFile(path.join(data,'recovery','state.json'),JSON.stringify({version:1,jobs:{},cases:{[ID]:{id:ID,status:'replacement_imported',file:'/fixture-library/Film/old.mkv',source:path.join(media,'Film','old.mkv'),relative:'Film/old.mkv',replacementRelative:'Film/new.mkv',replacementSourceFP:identityOf(await fs.stat(library))}}}));
@@ -44,12 +44,13 @@ async function retryFixture(t){
  return f;
 }
 const bulkWrites=f=>f.calls.filter(c=>c.route==='/api/v2/bulk-update-files');
-test('HTTP retry: a confirmed POST queues exactly the replacement row once and a second attempt is refused',linux,async t=>{
- const f=await retryFixture(t);
+for(const tdarrApiKey of ['', 'tapi_synthetic_retry_key'])test(`HTTP retry ${tdarrApiKey?'with a Tdarr key':'without a Tdarr key'} queues exactly the replacement row once`,linux,async t=>{
+ const f=await retryFixture(t,tdarrApiKey);
  const view=await f.get('/api/recovery/cases/'+ID+'/retry');assert.equal(view.eligible,true,JSON.stringify(view));assert.equal(view.cause,'operational');assert.ok(!JSON.stringify(view).includes(f.root));
  const ok=await f.post('/api/recovery/cases/'+ID+'/retry',{snapshot:view.snapshot,confirm:true});assert.equal(ok.status,200);assert.deepEqual(await ok.json(),{ok:true,state:'Queued'});
  assert.equal(bulkWrites(f).length,1);assert.deepEqual(bulkWrites(f)[0].input.data??bulkWrites(f)[0].input,{fileIds:[FILE],updatedObj:{TranscodeDecisionMaker:'Queued',holdUntil:0}});
  const again=await f.post('/api/recovery/cases/'+ID+'/retry',{snapshot:view.snapshot,confirm:true});assert.equal(again.status,409);assert.equal(bulkWrites(f).length,1,'no second write');
+ assert.ok(f.calls.filter(c=>c.route.startsWith('/api/v2/')).every(c=>c.apiKey===(tdarrApiKey||null)));
 });
 test('HTTP retry: a stale snapshot is a 409 retry_changed and writes nothing',linux,async t=>{
  const f=await retryFixture(t);

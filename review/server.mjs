@@ -6,6 +6,7 @@ import {extractListeningAudio} from './audio-listen.mjs';
 import {assessment} from './assessment.mjs';
 import {identityChange,unreadableIdentity,durationException} from './recheck.mjs';
 import {defaults,validate,mapReview} from './config.mjs';
+import {fetchTdarr} from './tdarr-fetch.mjs';
 import {lowPriorityCommand} from './low-priority.mjs';
 import http from 'node:http';
 import fs from 'node:fs/promises';
@@ -285,7 +286,7 @@ async function readRows(table,cfg=config){
  try{db=new DatabaseSync(cfg.database,{readOnly:true});return db.prepare(`SELECT json_data FROM ${table}`).all().map(r=>JSON.parse(r.json_data))}
  catch(e){if(!/unable to open database file/.test(e.message))throw e}
  finally{db?.close()}
- const r=await fetch(cfg.tdarrUrl+'/api/v2/cruddb',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({data:{collection:collections[table],mode:'getAll'}}),signal:AbortSignal.timeout(12000)});
+ const r=await fetchTdarr(cfg.tdarrUrl+'/api/v2/cruddb',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({data:{collection:collections[table],mode:'getAll'}}),signal:AbortSignal.timeout(12000)});
  if(!r.ok)throw Error('Tdarr database API: '+r.status);
  const rows=await r.json();if(!Array.isArray(rows)||rows.some(x=>!x||typeof x!=='object'||Array.isArray(x)))throw Error('Invalid Tdarr database response');
  return rows;
@@ -349,7 +350,7 @@ tvReviewSessions=createReviewSessionStore({getState:()=>tvWorkflowState,save:asy
  tvWorkflowState.items[item.id]=item;
  return {duration:fresh.info.durationA,originalIndexes:fresh.sourceProbe.streams.filter(s=>s.codec_type==='audio').map(s=>s.index),reviewIndexes:fresh.resultProbe.streams.filter(s=>s.codec_type==='audio').map(s=>s.index),requirements:{hdr:false}};
 }});
-async function tdarr(route,data){const r=await fetch(TDARR+route,{method:data?'POST':'GET',headers:{'content-type':'application/json'},body:data?JSON.stringify({data}):undefined,signal:AbortSignal.timeout(12000)});if(!r.ok)throw new Error('Tdarr neodpovídá: '+r.status);const t=await r.text();let value;try{value=t?JSON.parse(t):null}catch{value=t}if(route==='/api/v2/get-nodes'&&(!value||typeof value!=='object'||Array.isArray(value)))throw new Error('Tdarr vrátil neplatný seznam nodů.');return value}
+async function tdarr(route,data){const r=await fetchTdarr(TDARR+route,{method:data?'POST':'GET',headers:{'content-type':'application/json'},body:data?JSON.stringify({data}):undefined,signal:AbortSignal.timeout(12000)});if(!r.ok)throw new Error('Tdarr neodpovídá: '+r.status);const t=await r.text();let value;try{value=t?JSON.parse(t):null}catch{value=t}if(route==='/api/v2/get-nodes'&&(!value||typeof value!=='object'||Array.isArray(value)))throw new Error('Tdarr vrátil neplatný seznam nodů.');return value}
 function canonical(p,node){p=String(p||'').replaceAll('\\','/');for(const t of node.config?.pathTranslators||[]){const from=t.node.replaceAll('\\','/').replace(/\/$/,'');if(from&&(p===from||p.startsWith(from+'/')))return t.server+p.slice(from.length)}return p}
 function workerBusy(nodes,item){
   for(const n of Object.values(nodes))for(const w of Object.values(n.workers||{})){

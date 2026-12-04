@@ -109,6 +109,7 @@ In **Docker → Add Container**, configure:
 | Port | Host `8270` → container `8270/TCP` |
 | Variable `PUBLIC_ORIGIN` | Actual URL used in the browser |
 | Variable `TDARR_URL` | Tdarr API address reachable from this container |
+| Variable `TDARR_API_KEY` | Optional [Tdarr API key](CONFIGURATION.md) for a Tdarr server with authentication enabled |
 | Variable `MEDIA_ROOT` | `/media/movies` |
 | Variable `REVIEW_ROOT` | `/review` |
 | Variable `RECOVERY_MODE` | `off` (default), `verify` or `repair`; see [Optional Recovery](#6-optional-recovery) |

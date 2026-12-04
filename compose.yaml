@@ -8,6 +8,7 @@ services:
     environment:
       PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-http://localhost:8270}"
       TDARR_URL: "${TDARR_URL:?Set TDARR_URL in .env}"
+      TDARR_API_KEY: "${TDARR_API_KEY:-}"
       MEDIA_ROOT: /media/movies
       REVIEW_ROOT: /review
       # off (default), verify or repair; verify and repair need /data/recovery/config.json.

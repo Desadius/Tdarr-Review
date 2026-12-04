@@ -13,7 +13,7 @@ export const deferred=()=>{let resolve;const promise=new Promise(done=>{resolve=
 
 // pauses: a node Review could not restore is pending; nodesVisible:false hides every node from the
 // mock Tdarr (as pauses does by default), so a restore leaves its pauses pending.
-export async function reviewFixture({pauses=false,recovery=false,clock=false,nodesVisible=!pauses,beforeStart,supervisor=false,env={}}={}){
+export async function reviewFixture({pauses=false,recovery=false,clock=false,nodesVisible=!pauses,beforeStart,supervisor=false,env={},tdarrApiKey=''}={}){
  const harness=await serverHarness(),{root}=harness;
  const data=path.join(root,'data'),media=path.join(root,'media'),review=path.join(root,'review');
  const gates=[],calls=[],changes=[],tdarrRows=new Map(),afterRescan=new Map(),afterBulk=new Map(),nodes={fixture:{_id:'fixture',nodeName:'fixture-node',nodePaused:false,workers:{}}};
@@ -27,6 +27,7 @@ export async function reviewFixture({pauses=false,recovery=false,clock=false,nod
   try{
    let raw='';for await(const chunk of req)raw+=chunk;
    const input=raw?JSON.parse(raw):null;calls.push({route:req.url,input,apiKey:req.headers['x-api-key']||null,method:req.method});
+   if(req.url.startsWith('/api/v2/')&&(req.headers['x-api-key']??'')!==tdarrApiKey){res.writeHead(401).end();return}
    for(const gate of gates)if(gate.route===req.url)await gate.wait(input);
    let output;
    if(/^\/api\/v3\/movie\/\d+$/.test(req.url))output=restoreRadarrMovie(req.url.split('/').at(-1));
@@ -57,6 +58,7 @@ export async function reviewFixture({pauses=false,recovery=false,clock=false,nod
  try{
   await new Promise(resolve=>mock.listen(0,'127.0.0.1',resolve));
   const mockBase='http://127.0.0.1:'+mock.address().port;
+  env={TDARR_URL:mockBase,TDARR_API_KEY:tdarrApiKey,...env};
   for(const dir of [data,media,review,path.join(data,'transactions')])await fs.mkdir(dir,{recursive:true});
   const executable=async(name,script)=>{const file=path.join(root,name+'.mjs');await fs.writeFile(file,'#!'+process.execPath+'\n'+script,{mode:0o700});return file};
   const ffprobe=await executable('ffprobe',`const r=await fetch(${JSON.stringify(mockBase+'/fixture/probe')},{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({file:process.argv.at(-1)})});if(!r.ok)process.exit(1);process.stdout.write(await r.text());`);

@@ -8,6 +8,7 @@ import {settingsError} from './settings-errors.mjs';
 import {checkManualQuarantine} from './quarantine-path.mjs';
 import {LEVELS,stricter} from './settings-invalidation.mjs';
 import {diagnoseLibraryPaths} from './library-paths.mjs';
+import {fetchTdarr} from './tdarr-fetch.mjs';
 
 const error=code=>Object.assign(Error(code),{code,status:409});
 const pause=()=>new Promise(resolve=>setTimeout(resolve,25));
@@ -23,7 +24,7 @@ async function quarantineDirectory(candidate,{create=false}={}){
 export async function diagnoseSettings(candidate,{readRows,mode}){
  try{await checkPaths(candidate.review);}catch{throw error('settings_paths_unavailable');}
  try{
-  const response=await fetch(candidate.review.tdarrUrl+'/api/v2/get-nodes',{redirect:'error',signal:AbortSignal.timeout(12000)});
+  const response=await fetchTdarr(candidate.review.tdarrUrl+'/api/v2/get-nodes',{redirect:'error',signal:AbortSignal.timeout(12000)});
   const nodes=response.ok?await response.json():null;if(!nodes||typeof nodes!=='object'||Array.isArray(nodes))throw Error();
   const libraries=await readRows('librarysettingsjsondb',candidate.review);await readRows('jobsjsondb',candidate.review);
   const matches=libraries.filter(l=>(!candidate.review.libraryId||l._id===candidate.review.libraryId)&&candidate.review.sourceRoots.includes(String(l.folder).replace(/\/$/,'')));if(matches.length!==1)throw error('settings_library_unavailable');
