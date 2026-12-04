@@ -25,6 +25,7 @@ import {hasFiniteTruncation} from './matroska-bounds.mjs';
 import {identityOf} from './file-identity.mjs';
 import {userDeletedQuarantine} from './quarantine-deletion.mjs';
 import {isTransientError,isTransientMessage,noteObservationError,clearObservationError} from './transient-error.mjs';
+import {fetchTdarr} from '#review/tdarr-fetch.mjs';
 
 // The Recovery worker without its process: configuration, state and the approval registry are
 // loaded and checked by the caller (recovery/worker.mjs), which also owns signals, the control
@@ -37,9 +38,9 @@ export function createWorker({data,reviewData=data,mode,cfg,configText,managed,s
  async function save(){state.updated=new Date().toISOString();await atomic(stateFile,state);}
  async function publishNow(run){try{await run();delete state.statusPublicationError;}catch(e){state.statusPublicationError=e.message;console.error('Recovery status publication: '+e.message);}}
  async function phase(c,status,message){Object.assign(c,{status,message,updated:new Date().toISOString()});await save();await publishNow(()=>liveStatus.phaseChanged(c));console.log(JSON.stringify({time:c.updated,id:c.id,title:c.relative?.split('/')[0],status,message}));}
- async function api(base,route,body,key){const r=await fetch(base.replace(/\/$/,'')+route,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json',...(key?{'X-Api-Key':key}:{})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(30000)});if(!r.ok)throw Error('API '+route.split('?')[0]+' HTTP '+r.status);const t=await r.text();try{return JSON.parse(t)}catch{return t}}
- const rad=(p,b)=>api(cfg.radarrUrl+'/api/v3',p,b,cfg.radarrApiKey);
- const td=(p,b)=>api(cfg.tdarrUrl,p,b===undefined?undefined:{data:b});
+ async function api(base,route,body,{key,request=fetch}={}){const r=await request(base.replace(/\/$/,'')+route,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json',...(key?{'X-Api-Key':key}:{})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(30000)});if(!r.ok)throw Error('API '+route.split('?')[0]+' HTTP '+r.status);const t=await r.text();try{return JSON.parse(t)}catch{return t}}
+ const rad=(p,b)=>api(cfg.radarrUrl+'/api/v3',p,b,{key:cfg.radarrApiKey});
+ const td=(p,b)=>api(cfg.tdarrUrl,p,b===undefined?undefined:{data:b},{request:fetchTdarr});
  function rows(table){const db=new DatabaseSync(cfg.database,{readOnly:true});try{return db.prepare('SELECT json_data FROM '+table).all().map(r=>JSON.parse(r.json_data));}finally{db.close();}}
  const liveStatus=createLiveStatusPublisher({getState:()=>state,readTdarrFiles:()=>rows('filejsondb'),publish:({state,tdarrFiles,decorate})=>publishRecoveryStatus({cfg,state,tdarrFiles,registryAllowedModes:registryAllowedModes(pendingApprovals.config),atomic:(p,v,mode)=>atomic(p,decorate(v),mode)}),onError:e=>{state.statusPublicationError=e.message;console.error('Recovery status publication: '+e.message);}});
  async function safeSource(rel){const p=within(cfg.mediaRoot,rel);const real=await fs.realpath(p);if(real!==p)throw Error('Symlink source is not eligible');const s=await fs.stat(p);if(!s.isFile()||s.size===0||Date.now()-s.mtimeMs<cfg.stableMinutes*60000)throw Error('Source is not a stable regular file');return {p,size:s.size,fp:identityOf(s)};}

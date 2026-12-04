@@ -1,0 +1,1 @@
+- Review and its optional Recovery worker can use a Tdarr API key for authenticated servers, including when pausing nodes and retrying transcodes. Configure `TDARR_API_KEY` on the container. [Configuration](docs/CONFIGURATION.md)

@@ -46,6 +46,8 @@ The provided image uses `/app/Tdarr_Node/assets/app/ffmpeg/linux_x64/ffmpeg` and
 
 `PORT` and `DATA_ROOT` are startup environment variables. `PUBLIC_ORIGIN`, `TDARR_URL`, `MEDIA_ROOT`, `REVIEW_ROOT`, `TDARR_DB`, `FFMPEG` and `FFPROBE` provide initial defaults. They do not override a saved settings file.
 
+If the Tdarr server requires authentication, create a dedicated key in **Tdarr → Tools → API Keys** and set `TDARR_API_KEY` in the Review container environment. Leave it empty for a Tdarr server that accepts anonymous API requests. Review and its optional Recovery worker send it as `x-api-key` on Tdarr API calls, including the Review settings connection test. The key stays out of saved Review settings and browser responses. With a key, set `TDARR_URL` to the direct API address and make sure the active Review, draft being tested and any enabled Recovery settings use that same scheme, host and port. Requests with a key refuse redirects. Recreate the Review container after changing the environment variable.
+
 Example path correspondence for **one physical source**:
 
 | Consumer | Source path |

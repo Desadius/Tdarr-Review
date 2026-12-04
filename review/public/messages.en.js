@@ -1188,6 +1188,8 @@ export default {
     "Zpět": "Back",
     "Potvrdit": "Confirm",
     "Tdarr vrátil neplatný seznam nodů.": "Tdarr returned an invalid node list.",
+    "Při použití TDARR_API_KEY musí adresa API Tdarru odpovídat TDARR_URL.": "The Tdarr API address must match TDARR_URL when TDARR_API_KEY is set.",
+    "TDARR_API_KEY není platná hodnota HTTP hlavičky.": "TDARR_API_KEY is not a valid HTTP header value.",
     "Tento film právě zpracovává Tdarr. Schválení počká na dokončení úlohy; zkus ho poté znovu.": "Tdarr is processing this movie. Approval must wait until the job finishes; try again afterwards.",
     "Během výměny se změnil stav nodů. Originál nebyl vyměněn.": "Node state changed during replacement. The original was not replaced.",
     "Připravuji žádost Radarru": "Preparing the Radarr request",

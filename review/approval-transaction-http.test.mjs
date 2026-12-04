@@ -16,11 +16,12 @@ const actionEvents=f=>f.events('action.started').concat(f.events('node.paused'),
 const journalPhases=async f=>Promise.all((await f.journals()).map(async name=>JSON.parse(await fs.readFile(path.join(f.data,'transactions',name),'utf8')).phase));
 const historyShape=entry=>Object.fromEntries(Object.entries(entry).map(([k,v])=>[k,['time','elapsedSeconds'].includes(k)?typeof v:k==='reviewSession'?typeof v:v]));
 
-test('characterization: an approval pauses Tdarr, replaces the original through a journal, rescans and resumes in this order',linux,async()=>{
- const f=await reviewFixture();try{
+for(const tdarrApiKey of ['', 'tapi_synthetic_approval_key'])test(`an approval ${tdarrApiKey?'with a Tdarr key':'without a Tdarr key'} pauses, replaces, rescans and resumes in order`,linux,async()=>{
+ const f=await reviewFixture({tdarrApiKey});try{
   const a=await film(f,'A');await f.confirm(a);const from=f.calls.length;
   assert.equal((await f.approve(a)).status,202);const done=await f.settled(1);
   assert.deepEqual(tdarrCalls(f,from),['get-nodes','get-nodes','update-node:pause','get-nodes','get-nodes','rescan-file:/fixture-library/A/A.mkv|fixture-library','get-nodes','update-node:resume']);
+  assert.ok(f.calls.slice(from).filter(c=>c.route.startsWith('/api/v2/')).every(c=>c.apiKey===(tdarrApiKey||null)));
   assert.equal(await sha256(f.files.get('A').original),bytes('A',32,32),'the original now holds the review result');
   await assert.rejects(fs.stat(f.files.get('A').review),{code:'ENOENT'});
   await assert.rejects(fs.stat(path.dirname(f.files.get('A').review)),{code:'ENOENT'},'the empty review folder is cleaned up');
